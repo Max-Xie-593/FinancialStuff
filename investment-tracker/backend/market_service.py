@@ -2,7 +2,9 @@ import concurrent.futures
 import json
 import math
 import os
+import re
 import time
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Any
@@ -10,6 +12,7 @@ import yfinance as yf
 
 CACHE_FILE = os.path.join(os.path.dirname(__file__), "market_cache.json")
 CACHE_TTL_SECONDS = 900  # 15 minutes
+CACHE_SCHEMA_VERSION = 2
 
 
 def clean_float(val: Any, default: Optional[float] = 0.0) -> Optional[float]:
@@ -17,6 +20,10 @@ def clean_float(val: Any, default: Optional[float] = 0.0) -> Optional[float]:
     if val is None:
         return default
     try:
+        if isinstance(val, str):
+            val = val.replace(",", "").strip()
+            if not val or val in ("--", "N/A", "nan", "NaN"):
+                return default
         f = float(val)
         if math.isnan(f) or math.isinf(f):
             return default
@@ -375,6 +382,7 @@ class MarketService:
                 "quoteType": str(quote_type).upper(),
                 "lastUpdated": datetime.now(timezone.utc).isoformat(),
                 "_cached_at": now,
+                "_schema": CACHE_SCHEMA_VERSION,
                 "isStale": False,
             }
 
@@ -383,6 +391,93 @@ class MarketService:
         except Exception as e:
             print(f"[MarketService] Error fetching {sym}: {e}")
             return None
+
+    def _fetch_cnbc_pe_batch(self, symbols: List[str]) -> Dict[str, dict]:
+        """Batch-fetches Trailing P/E and Forward P/E from CNBC's open quote service when Yahoo quoteSummary returns 401."""
+        out: Dict[str, dict] = {}
+        if not symbols:
+            return out
+        # Map Yahoo symbols (e.g. BRK-B) -> CNBC format (BRK.B)
+        cnbc_to_orig = {sym.replace("-", "."): sym for sym in symbols}
+        cnbc_syms = list(cnbc_to_orig.keys())
+
+        for i in range(0, len(cnbc_syms), 30):
+            chunk = cnbc_syms[i:i + 30]
+            try:
+                joined = urllib.parse.quote("|".join(chunk))
+                url = (
+                    "https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol"
+                    f"?symbols={joined}&requestMethod=itv&noform=1&exthrs=1&output=json"
+                )
+                req = urllib.request.Request(
+                    url,
+                    headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+                )
+                with urllib.request.urlopen(req, timeout=6) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    quotes = data.get("FormattedQuoteResult", {}).get("FormattedQuote", [])
+                    if isinstance(quotes, dict):
+                        quotes = [quotes]
+                    for q in quotes:
+                        cnbc_sym = (q.get("symbol") or "").upper()
+                        orig_sym = cnbc_to_orig.get(cnbc_sym) or cnbc_sym
+                        pe = clean_float(q.get("pe"), None)
+                        fpe = clean_float(q.get("fpe"), None)
+                        out[orig_sym] = {
+                            "pe": round(pe, 2) if pe is not None and pe > 0 else None,
+                            "fpe": round(fpe, 2) if fpe is not None and fpe > 0 else None,
+                            "name": q.get("shortName") or q.get("name"),
+                        }
+            except Exception as e:
+                print(f"[MarketService] CNBC batch fallback error: {e}")
+        return out
+
+    def _fetch_etf_pe_fallback(self, sym: str) -> Optional[float]:
+        """Fetches ETF Trailing P/E from StockAnalysis when Yahoo quoteSummary is blocked in cloud environments."""
+        try:
+            url = f"https://stockanalysis.com/etf/{sym.lower()}/"
+            req = urllib.request.Request(
+                url,
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                html = resp.read().decode("utf-8", errors="ignore")
+                m = re.search(r"PE Ratio</td>\s*<td[^>]*>\s*([0-9,]+\.?[0-9]*)", html)
+                if m:
+                    pe = clean_float(m.group(1), None)
+                    if pe is not None and pe > 0:
+                        return round(pe, 2)
+        except Exception as e:
+            print(f"[MarketService] ETF P/E fallback skipped for {sym}: {e}")
+        return None
+
+    def _fetch_ttm_eps_pe_fallback(self, sym: str, price: float) -> Optional[float]:
+        """Computes Trailing P/E from Yahoo fundamentals-timeseries TTM Diluted EPS if quoteSummary returned 401."""
+        if not is_valid_price(price):
+            return None
+        try:
+            p2 = int(time.time())
+            p1 = p2 - (86400 * 500)
+            url = (
+                f"https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/{sym}"
+                f"?type=trailingDilutedEPS&period1={p1}&period2={p2}"
+            )
+            req = urllib.request.Request(
+                url,
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                res_list = data.get("timeseries", {}).get("result", [])
+                if res_list:
+                    eps_entries = res_list[0].get("trailingDilutedEPS", [])
+                    for entry in reversed(eps_entries):
+                        raw_eps = clean_float((entry.get("reportedValue") or {}).get("raw"), None)
+                        if raw_eps is not None and raw_eps > 0:
+                            return round(price / raw_eps, 2)
+        except Exception as e:
+            print(f"[MarketService] TTM EPS fallback skipped for {sym}: {e}")
+        return None
 
     def get_single_quote(self, symbol: str, force_refresh: bool = False) -> Optional[dict]:
         quotes = self.get_batch_quotes([symbol], force_refresh=force_refresh)
@@ -397,7 +492,12 @@ class MarketService:
 
         for sym in normalized:
             cached = self._cache.get(sym)
-            has_extended_fields = cached is not None and "ytdReturn" in cached and "forwardPeRatio" in cached
+            has_extended_fields = (
+                cached is not None
+                and cached.get("_schema") == CACHE_SCHEMA_VERSION
+                and "ytdReturn" in cached
+                and "forwardPeRatio" in cached
+            )
             if not force_refresh and cached and has_extended_fields:
                 cached_time = cached.get("_cached_at", 0)
                 if (now - cached_time) < CACHE_TTL_SECONDS:
@@ -410,7 +510,7 @@ class MarketService:
 
         print(f"[MarketService] Fetching {len(symbols_to_fetch)} symbols in parallel from yfinance: {symbols_to_fetch}")
 
-        max_workers = min(10, len(symbols_to_fetch))
+        max_workers = min(5, len(symbols_to_fetch))
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
             future_to_sym = {
                 executor.submit(self._fetch_symbol_data, sym, now): sym
@@ -433,6 +533,50 @@ class MarketService:
                         stale_entry = sanitize_for_json(dict(self._cache[sym]))
                         stale_entry["isStale"] = True
                         results[sym] = stale_entry
+
+        # P/E & Forward P/E Cloud Resilience Fallback (when Yahoo quoteSummary returns 401 Unauthorized)
+        needs_pe_syms = [
+            sym for sym in symbols_to_fetch
+            if sym in results
+            and not results[sym].get("isStale")
+            and results[sym].get("quoteType") != "MUTUALFUND"
+            and (results[sym].get("peRatio") is None or results[sym].get("forwardPeRatio") is None)
+        ]
+
+        if needs_pe_syms:
+            cnbc_data = self._fetch_cnbc_pe_batch(needs_pe_syms)
+            still_missing_pe: List[str] = []
+
+            for sym in needs_pe_syms:
+                q = results[sym]
+                c = cnbc_data.get(sym)
+                if c:
+                    if q.get("peRatio") is None and c.get("pe") is not None:
+                        q["peRatio"] = c["pe"]
+                    if q.get("forwardPeRatio") is None and c.get("fpe") is not None:
+                        q["forwardPeRatio"] = c["fpe"]
+                    if (not q.get("name") or q.get("name") == sym) and c.get("name"):
+                        q["name"] = str(c["name"])
+                if q.get("peRatio") is None:
+                    still_missing_pe.append(sym)
+
+            if still_missing_pe:
+                def _fill_missing_pe(s: str):
+                    entry = results[s]
+                    if entry.get("quoteType") == "ETF":
+                        pe = self._fetch_etf_pe_fallback(s)
+                        if pe is not None:
+                            entry["peRatio"] = pe
+                    elif entry.get("quoteType") == "EQUITY":
+                        pe = self._fetch_ttm_eps_pe_fallback(s, entry.get("price", 0.0))
+                        if pe is not None:
+                            entry["peRatio"] = pe
+
+                with concurrent.futures.ThreadPoolExecutor(max_workers=min(5, len(still_missing_pe))) as pe_exec:
+                    list(pe_exec.map(_fill_missing_pe, still_missing_pe))
+
+            for sym in needs_pe_syms:
+                self._cache[sym] = sanitize_for_json(results[sym])
 
         self._save_cache()
         return sanitize_for_json(results)
