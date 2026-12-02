@@ -4,7 +4,7 @@ import math
 import os
 import time
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Any
 import yfinance as yf
 
@@ -171,6 +171,10 @@ class MarketService:
             fifty_two_low = 0.0
             name = sym
             pe_ratio = None
+            forward_pe_ratio = None
+            ytd_return = None
+            one_year_return = None
+            five_year_return = None
             quote_type = "EQUITY"
 
             # Tier 1: fast_info (fast, light endpoint, rarely blocked on cloud datacenter IPs)
@@ -192,27 +196,55 @@ class MarketService:
             except Exception as e:
                 print(f"[MarketService] fast_info skipped for {sym}: {e}")
 
-            # Tier 2: history chart endpoint fallback if price or 52-wk data is missing
-            if not is_valid_price(price) or not is_valid_price(fifty_two_high):
-                try:
-                    hist = ticker.history(period="5d", interval="1d")
-                    if not hist.empty:
-                        if not is_valid_price(price):
-                            p = clean_float(hist["Close"].iloc[-1], 0.0)
-                            if is_valid_price(p):
-                                price = p
-                                prev = clean_float(hist["Close"].iloc[-2], price) if len(hist) > 1 else price
-                                prev_close = prev if is_valid_price(prev) else price
-                        if not is_valid_price(fifty_two_high):
-                            h = clean_float(hist["High"].max(), 0.0)
-                            if is_valid_price(h):
-                                fifty_two_high = h
-                        if not is_valid_price(fifty_two_low):
-                            l = clean_float(hist["Low"].min(), 0.0)
-                            if is_valid_price(l):
-                                fifty_two_low = l
-                except Exception as e:
-                    print(f"[MarketService] history fallback skipped for {sym}: {e}")
+            # Tier 2: 5-year daily history (YTD, 1Y, 5Y total returns + fallback price/52-wk bounds)
+            try:
+                hist = ticker.history(period="5y", interval="1d", auto_adjust=True)
+                if not hist.empty:
+                    closes = hist["Close"].dropna()
+                    if not closes.empty:
+                        latest_close = clean_float(closes.iloc[-1], 0.0) or 0.0
+                        latest_dt = closes.index[-1]
+                        first_dt = closes.index[0]
+
+                        if not is_valid_price(price) and is_valid_price(latest_close):
+                            price = latest_close
+                            prev = clean_float(closes.iloc[-2], price) if len(closes) > 1 else price
+                            prev_close = prev if is_valid_price(prev) else price
+
+                        # YTD return: compare against last trading day of prior year
+                        prev_year = closes[closes.index.year < latest_dt.year]
+                        if not prev_year.empty:
+                            ytd_base = clean_float(prev_year.iloc[-1], 0.0) or 0.0
+                            if ytd_base > 0 and latest_close > 0:
+                                ytd_return = ((latest_close / ytd_base) - 1.0) * 100.0
+
+                        # 1Y return: require at least ~350 days of history
+                        if (latest_dt - first_dt).days >= 350:
+                            cutoff_1y = latest_dt - timedelta(days=365)
+                            prior_1y = closes[closes.index <= cutoff_1y]
+                            if not prior_1y.empty:
+                                base_1y = clean_float(prior_1y.iloc[-1], 0.0) or 0.0
+                                if base_1y > 0 and latest_close > 0:
+                                    one_year_return = ((latest_close / base_1y) - 1.0) * 100.0
+
+                        # 5Y cumulative return: require at least ~1750 days (~4.8 years) of history
+                        if (latest_dt - first_dt).days >= 1750:
+                            base_5y = clean_float(closes.iloc[0], 0.0) or 0.0
+                            if base_5y > 0 and latest_close > 0:
+                                five_year_return = ((latest_close / base_5y) - 1.0) * 100.0
+
+                    # Fallback 52-wk bounds from last ~252 trading days if fast_info missed them
+                    recent_year = hist.tail(252)
+                    if not is_valid_price(fifty_two_high) and "High" in recent_year:
+                        h = clean_float(recent_year["High"].max(), 0.0)
+                        if is_valid_price(h):
+                            fifty_two_high = h
+                    if not is_valid_price(fifty_two_low) and "Low" in recent_year:
+                        l = clean_float(recent_year["Low"].min(), 0.0)
+                        if is_valid_price(l):
+                            fifty_two_low = l
+            except Exception as e:
+                print(f"[MarketService] history fallback skipped for {sym}: {e}")
 
             # Tier 3: metadata enrichment (ticker.info -> search API -> fund deduction -> known registry)
             known = KNOWN_METADATA.get(sym)
@@ -225,8 +257,13 @@ class MarketService:
                 raw_name = info.get("shortName") or info.get("longName")
                 if raw_name:
                     name = raw_name
-                raw_pe = info.get("trailingPE") or info.get("forwardPE")
-                pe_ratio = clean_float(raw_pe, None)
+                pe_ratio = clean_float(info.get("trailingPE"), None)
+                forward_pe_ratio = clean_float(info.get("forwardPE"), None)
+
+                if ytd_return is None:
+                    ytd_return = clean_float(info.get("ytdReturn"), None)
+                if one_year_return is None:
+                    one_year_return = clean_float(info.get("fiftyTwoWeekChangePercent"), None)
 
                 raw_sector = info.get("sector") or info.get("category")
                 raw_industry = info.get("industry") or info.get("fundFamily")
@@ -315,6 +352,10 @@ class MarketService:
             safe_high = round(clean_float(fifty_two_high, price) or price, 4)
             safe_low = round(clean_float(fifty_two_low, price) or price, 4)
             safe_pe = round(float(pe_ratio), 2) if pe_ratio is not None else None
+            safe_fwd_pe = round(float(forward_pe_ratio), 2) if forward_pe_ratio is not None else None
+            safe_ytd = round(float(ytd_return), 2) if ytd_return is not None else None
+            safe_1y = round(float(one_year_return), 2) if one_year_return is not None else None
+            safe_5y = round(float(five_year_return), 2) if five_year_return is not None else None
 
             quote_data = {
                 "symbol": sym,
@@ -325,6 +366,10 @@ class MarketService:
                 "fiftyTwoWeekHigh": safe_high,
                 "fiftyTwoWeekLow": safe_low,
                 "peRatio": safe_pe,
+                "forwardPeRatio": safe_fwd_pe,
+                "ytdReturn": safe_ytd,
+                "oneYearReturn": safe_1y,
+                "fiveYearReturn": safe_5y,
                 "sector": str(sector),
                 "industry": str(industry),
                 "quoteType": str(quote_type).upper(),
@@ -352,7 +397,8 @@ class MarketService:
 
         for sym in normalized:
             cached = self._cache.get(sym)
-            if not force_refresh and cached:
+            has_extended_fields = cached is not None and "ytdReturn" in cached and "forwardPeRatio" in cached
+            if not force_refresh and cached and has_extended_fields:
                 cached_time = cached.get("_cached_at", 0)
                 if (now - cached_time) < CACHE_TTL_SECONDS:
                     results[sym] = cached

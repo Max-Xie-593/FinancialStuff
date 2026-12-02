@@ -21,9 +21,14 @@ type SortField =
   | 'costBasis'
   | 'currentPrice'
   | 'dayChangePerShare'
+  | 'peRatio'
+  | 'forwardPeRatio'
   | 'currentValue'
   | 'dayGainLoss'
   | 'unrealizedGainLoss'
+  | 'ytdReturn'
+  | 'oneYearReturn'
+  | 'fiveYearReturn'
   | 'percentOf52WkHigh'
   | 'account'
   | 'industry'
@@ -95,6 +100,15 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
   }, [holdings, activeCategory, searchQuery]);
 
   const sortedHoldings = useMemo(() => {
+    const compareNullable = (aVal?: number | null, bVal?: number | null): number | null => {
+      const aMissing = aVal === null || aVal === undefined || Number.isNaN(aVal);
+      const bMissing = bVal === null || bVal === undefined || Number.isNaN(bVal);
+      if (aMissing && bMissing) return 0;
+      if (aMissing) return 1;
+      if (bMissing) return -1;
+      return null;
+    };
+
     return [...filteredHoldings].sort((a, b) => {
       let comparison = 0;
       switch (sortField) {
@@ -116,6 +130,18 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
         case 'dayChangePerShare':
           comparison = a.dayChangePerShare - b.dayChangePerShare;
           break;
+        case 'peRatio': {
+          const nullCmp = compareNullable(a.peRatio, b.peRatio);
+          if (nullCmp !== null) return nullCmp;
+          comparison = (a.peRatio as number) - (b.peRatio as number);
+          break;
+        }
+        case 'forwardPeRatio': {
+          const nullCmp = compareNullable(a.forwardPeRatio, b.forwardPeRatio);
+          if (nullCmp !== null) return nullCmp;
+          comparison = (a.forwardPeRatio as number) - (b.forwardPeRatio as number);
+          break;
+        }
         case 'currentValue':
           comparison = a.currentValue - b.currentValue;
           break;
@@ -125,6 +151,24 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
         case 'unrealizedGainLoss':
           comparison = a.unrealizedGainLoss - b.unrealizedGainLoss;
           break;
+        case 'ytdReturn': {
+          const nullCmp = compareNullable(a.ytdReturn, b.ytdReturn);
+          if (nullCmp !== null) return nullCmp;
+          comparison = (a.ytdReturn as number) - (b.ytdReturn as number);
+          break;
+        }
+        case 'oneYearReturn': {
+          const nullCmp = compareNullable(a.oneYearReturn, b.oneYearReturn);
+          if (nullCmp !== null) return nullCmp;
+          comparison = (a.oneYearReturn as number) - (b.oneYearReturn as number);
+          break;
+        }
+        case 'fiveYearReturn': {
+          const nullCmp = compareNullable(a.fiveYearReturn, b.fiveYearReturn);
+          if (nullCmp !== null) return nullCmp;
+          comparison = (a.fiveYearReturn as number) - (b.fiveYearReturn as number);
+          break;
+        }
         case 'percentOf52WkHigh':
           comparison = a.percentOf52WkHigh - b.percentOf52WkHigh;
           break;
@@ -150,6 +194,28 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
 
   const formatCurrency = (val: number, decimals: number = 2) =>
     new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: decimals }).format(val);
+
+  const renderPeCell = (val?: number | null) => (
+    <td className="text-right font-mono text-muted">
+      {val !== null && val !== undefined ? val.toFixed(2) : <span className="text-dim">—</span>}
+    </td>
+  );
+
+  const renderReturnCell = (val?: number | null) => {
+    if (val === null || val === undefined) {
+      return (
+        <td className="text-right font-mono text-dim">
+          —
+        </td>
+      );
+    }
+    const isPos = val >= 0;
+    return (
+      <td className={`text-right font-mono font-semibold ${isPos ? 'text-success' : 'text-danger'}`}>
+        {isPos ? '+' : ''}{val.toFixed(2)}%
+      </td>
+    );
+  };
 
   const renderSortableHeader = (
     field: SortField,
@@ -228,6 +294,8 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
               {renderSortableHeader('symbol', 'Symbol / Asset', 'left', 'Stock or Fund Ticker')}
               {renderSortableHeader('currentPrice', 'Market Price', 'right', 'Current share market price')}
               {renderSortableHeader('dayChangePerShare', 'Share Day Chg', 'right', 'Change in share price today ($ / %)')}
+              {renderSortableHeader('peRatio', 'P/E', 'right', 'Trailing 12-Month Price-to-Earnings Ratio')}
+              {renderSortableHeader('forwardPeRatio', 'Fwd P/E', 'right', 'Forward Price-to-Earnings Ratio')}
               {renderSortableHeader('percentOf52WkHigh', '52W Range', 'center', 'Current price relative to 52-week range', { minWidth: '105px' })}
               {renderSortableHeader('shares', 'Shares', 'right', 'Number of shares held')}
               {renderSortableHeader('purchasePrice', 'Avg Cost', 'right', 'Purchase price per share')}
@@ -235,6 +303,9 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
               {renderSortableHeader('currentValue', 'Total Value', 'right', 'Current position market value')}
               {renderSortableHeader('dayGainLoss', 'Total Day P/L', 'right', 'Total position dollar gain/loss today')}
               {renderSortableHeader('unrealizedGainLoss', 'Total P/L', 'right', 'Total unrealized gain/loss ($ / %)')}
+              {renderSortableHeader('ytdReturn', 'YTD', 'right', 'Year-to-Date Total Return (%)')}
+              {renderSortableHeader('oneYearReturn', '1Y', 'right', '1-Year Total Return (%)')}
+              {renderSortableHeader('fiveYearReturn', '5Y', 'right', '5-Year Cumulative Total Return (%)')}
               {activeAccountId === 'ALL' && renderSortableHeader('account', 'Account', 'left', 'Account name')}
               {renderSortableHeader('industry', 'Industry / Sector', 'left', 'Economic industry and sector')}
               {renderSortableHeader('category', 'Category', 'center', 'Asset classification')}
@@ -244,7 +315,7 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
           <tbody>
             {sortedHoldings.length === 0 ? (
               <tr>
-                <td colSpan={activeAccountId === 'ALL' ? 14 : 13} className="empty-table-cell">
+                <td colSpan={activeAccountId === 'ALL' ? 19 : 18} className="empty-table-cell">
                   No investment holdings found matching the filter. Click "Add Position" to record a holding lot.
                 </td>
               </tr>
@@ -283,7 +354,13 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                       </div>
                     </td>
 
-                    {/* 4. 52-Week Range Bar */}
+                    {/* 4. Trailing P/E Ratio */}
+                    {renderPeCell(h.peRatio)}
+
+                    {/* 5. Forward P/E Ratio */}
+                    {renderPeCell(h.forwardPeRatio)}
+
+                    {/* 6. 52-Week Range Bar */}
                     <td className="cell-range-bar">
                       <RangeBar52Wk
                         currentPrice={h.currentPrice}
@@ -323,7 +400,7 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                       </div>
                     </td>
 
-                    {/* 10. Unrealized Gain / Loss */}
+                    {/* 12. Unrealized Gain / Loss */}
                     <td className="text-right font-mono">
                       <div className={`font-bold ${isGain ? 'text-success' : 'text-danger'}`}>
                         {isGain ? '+' : ''}{formatCurrency(h.unrealizedGainLoss)}
@@ -333,7 +410,16 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                       </div>
                     </td>
 
-                    {/* 11. Account Badge (if viewing all) */}
+                    {/* 13. YTD Return */}
+                    {renderReturnCell(h.ytdReturn)}
+
+                    {/* 14. 1-Year Return */}
+                    {renderReturnCell(h.oneYearReturn)}
+
+                    {/* 15. 5-Year Return */}
+                    {renderReturnCell(h.fiveYearReturn)}
+
+                    {/* 16. Account Badge (if viewing all) */}
                     {activeAccountId === 'ALL' && (
                       <td className="cell-account">
                         <span className="badge-account" title={acc?.description || acc?.name}>

@@ -32,6 +32,10 @@ export interface MarketQuote {
   fiftyTwoWeekHigh: number;
   fiftyTwoWeekLow: number;
   peRatio?: number | null;
+  forwardPeRatio?: number | null;
+  ytdReturn?: number | null;
+  oneYearReturn?: number | null;
+  fiveYearReturn?: number | null;
   sector?: string;
   industry?: string;
   quoteType?: string;
@@ -53,6 +57,10 @@ export interface HoldingCalculated extends HoldingLot {
   fiftyTwoWeekLow: number;
   percentOf52WkHigh: number;
   peRatio?: number | null;
+  forwardPeRatio?: number | null;
+  ytdReturn?: number | null;
+  oneYearReturn?: number | null;
+  fiveYearReturn?: number | null;
   sector?: string;
   industry?: string;
   quoteLastUpdated?: string;
