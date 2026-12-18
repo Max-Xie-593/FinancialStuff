@@ -8,7 +8,6 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Any
-import yfinance as yf
 
 CACHE_FILE = os.path.join(os.path.dirname(__file__), "market_cache.json")
 CACHE_TTL_SECONDS = 900  # 15 minutes
@@ -171,6 +170,7 @@ class MarketService:
 
     def _fetch_symbol_data(self, sym: str, now: float) -> Optional[dict]:
         try:
+            import yfinance as yf
             ticker = yf.Ticker(sym)
             price = 0.0
             prev_close = 0.0

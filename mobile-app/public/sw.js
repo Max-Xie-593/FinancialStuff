@@ -1,5 +1,5 @@
 // Financial Suite Mobile PWA Service Worker
-const CACHE_NAME = 'financial-suite-v4';
+const CACHE_NAME = 'financial-suite-v5';
 
 // Install: Immediately activate new worker without waiting
 self.addEventListener('install', (event) => {
@@ -40,12 +40,17 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Only handle GET requests
+  // Bypass SW for cross-origin requests (e.g., Render backend API) and /api routes
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api')) {
+    return;
+  }
+
+  // Only handle same-origin HTTP(S) GET requests
   if (event.request.method !== 'GET' || !url.protocol.startsWith('http')) {
     return;
   }
 
-  // Network-first with cache fallback
+  // Network-first with cache fallback (always resolve to a valid Response)
   event.respondWith(
     fetch(event.request)
       .then((networkResponse) => {
@@ -57,6 +62,9 @@ self.addEventListener('fetch', (event) => {
         }
         return networkResponse;
       })
-      .catch(() => caches.match(event.request))
+      .catch(async () => {
+        const cached = await caches.match(event.request);
+        return cached || Response.error();
+      })
   );
 });

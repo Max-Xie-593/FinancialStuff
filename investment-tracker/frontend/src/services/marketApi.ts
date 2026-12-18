@@ -12,7 +12,7 @@ export interface SyncResult {
 
 export async function checkBackendHealth(): Promise<boolean> {
   try {
-    const res = await fetch(`${API_BASE}/health`, { signal: AbortSignal.timeout(4000) });
+    const res = await fetch(`${API_BASE}/health`, { signal: AbortSignal.timeout(45000) });
     if (!res.ok) return false;
     const data = await res.json();
     return data.status === 'ok';
