@@ -18,6 +18,8 @@ import {
   Upload,
   CheckCircle2,
   AlertCircle,
+  Gift,
+  Shield,
 } from 'lucide-react';
 
 interface Props {
@@ -35,6 +37,8 @@ export const ScenarioControls: React.FC<Props> = ({ inputs, onChange, onReset })
     taxes: boolean;
     retirementVehicles: boolean;
     socialSecurity: boolean;
+    lifeInsurance: boolean;
+    giftSwitch: boolean;
     advanced: boolean;
   }>({
     balances: false,
@@ -42,6 +46,8 @@ export const ScenarioControls: React.FC<Props> = ({ inputs, onChange, onReset })
     taxes: false,
     retirementVehicles: false,
     socialSecurity: false,
+    lifeInsurance: false,
+    giftSwitch: false,
     advanced: false,
   });
 
@@ -80,6 +86,22 @@ export const ScenarioControls: React.FC<Props> = ({ inputs, onChange, onReset })
       updated.rothConvAgeStart = value;
     }
 
+    // Ensure giftAgeStart <= giftAgeEnd
+    if (key === 'giftAgeStart' && (updated.giftAgeEnd ?? 75) < value) {
+      updated.giftAgeEnd = value;
+    }
+    if (key === 'giftAgeEnd' && (updated.giftAgeStart ?? 60) > value) {
+      updated.giftAgeStart = value;
+    }
+
+    // Keep BudgetEnvelope insurance synced with lifeInsurancePremium
+    if (key === 'lifeInsurancePremium' && updated.expenseCategories) {
+      updated.expenseCategories = {
+        ...updated.expenseCategories,
+        insurance: Number(value),
+      };
+    }
+
     onChange(updated);
   };
 
@@ -105,6 +127,14 @@ export const ScenarioControls: React.FC<Props> = ({ inputs, onChange, onReset })
       updated.rothConvAgeEnd = updated.rothConvAgeStart;
     }
 
+    if (
+      updated.giftAgeStart !== undefined &&
+      updated.giftAgeEnd !== undefined &&
+      updated.giftAgeStart > updated.giftAgeEnd
+    ) {
+      updated.giftAgeEnd = updated.giftAgeStart;
+    }
+
     onChange(updated);
   };
 
@@ -124,6 +154,7 @@ export const ScenarioControls: React.FC<Props> = ({ inputs, onChange, onReset })
         annualExpense: 48000,
         rateGrowth: 0.08,
         pretax401kLimit: 23000,
+        contrib401kAmount: 23000,
         rothContribution: 7000,
       });
     } else if (presetName === 'conservative') {
@@ -800,6 +831,34 @@ export const ScenarioControls: React.FC<Props> = ({ inputs, onChange, onReset })
               />
             </div>
 
+            {/* User 401k Annual Dollar Contribution */}
+            <div className="input-group">
+              <div className="input-header">
+                <span>Your 401(k) Annual Contribution</span>
+                <span className="input-value">
+                  {formatCurrency(inputs.contrib401kAmount ?? inputs.pretax401kLimit)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={35000}
+                step={500}
+                value={inputs.contrib401kAmount ?? inputs.pretax401kLimit}
+                onChange={(e) => handleChange('contrib401kAmount', Number(e.target.value))}
+              />
+              <span style={{ fontSize: '10px', color: 'var(--text-dim)', lineHeight: 1.4 }}>
+                Effective contribution:{' '}
+                <strong style={{ color: 'var(--accent-cyan)' }}>
+                  {formatCurrency(Math.min(inputs.pretax401kLimit, inputs.contrib401kAmount ?? inputs.pretax401kLimit))}/yr
+                </strong>
+                {(inputs.contrib401kAmount ?? inputs.pretax401kLimit) > inputs.pretax401kLimit
+                  ? ' (capped by pre-tax limit)'
+                  : ''}
+                {' — deducted from liquid cash flow while working.'}
+              </span>
+            </div>
+
             {/* 401k Match Toggle & % */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span>401(k) Employer Match</span>
@@ -1040,7 +1099,200 @@ export const ScenarioControls: React.FC<Props> = ({ inputs, onChange, onReset })
         )}
       </div>
 
-      {/* 7. RETIREMENT & SENIOR ADJUSTMENTS (COLLAPSIBLE) */}
+      {/* 7. LIFE INSURANCE POLICY TIMEFRAME (COLLAPSIBLE) */}
+      <div style={{ borderBottom: '1px solid var(--border-card)', paddingBottom: '12px' }}>
+        <button
+          onClick={() => toggleSection('lifeInsurance')}
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            width: '100%',
+            background: 'transparent',
+            border: 'none',
+            color: 'var(--text-main)',
+            fontSize: '13px',
+            fontWeight: 600,
+            cursor: 'pointer',
+            padding: '4px 0',
+          }}
+        >
+          <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Shield size={15} color="var(--accent-cyan)" /> Life Insurance Policy
+          </span>
+          {openSection.lifeInsurance ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+        </button>
+
+        {openSection.lifeInsurance && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '10px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>Enable Life Insurance</span>
+              <button
+                onClick={() => handleChange('enableLifeInsurance', !(inputs.enableLifeInsurance ?? true))}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  color: (inputs.enableLifeInsurance ?? true) ? 'var(--accent-cyan)' : 'var(--text-dim)',
+                }}
+              >
+                {(inputs.enableLifeInsurance ?? true) ? <ToggleRight size={26} /> : <ToggleLeft size={26} />}
+              </button>
+            </div>
+
+            {(inputs.enableLifeInsurance ?? true) && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', paddingLeft: '8px', borderLeft: '2px solid var(--accent-cyan)' }}>
+                <div className="input-group">
+                  <div className="input-header">
+                    <span>Annual Premium</span>
+                    <span className="input-value">{formatCurrency(inputs.lifeInsurancePremium)}/yr</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={30000}
+                    step={500}
+                    value={inputs.lifeInsurancePremium}
+                    onChange={(e) => handleChange('lifeInsurancePremium', Number(e.target.value))}
+                  />
+                </div>
+
+                <div className="input-group">
+                  <div className="input-header">
+                    <span>Purchase Start Age</span>
+                    <span className="input-value">Age {inputs.lifeInsuranceStartAge ?? inputs.startAge}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={18}
+                    max={85}
+                    step={1}
+                    value={inputs.lifeInsuranceStartAge ?? inputs.startAge}
+                    onChange={(e) => handleChange('lifeInsuranceStartAge', Number(e.target.value))}
+                  />
+                </div>
+
+                <div className="input-group">
+                  <div className="input-header">
+                    <span>Policy Term Duration</span>
+                    <span className="input-value">{inputs.lifeInsuranceTermYears ?? 20} yrs</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={50}
+                    step={1}
+                    value={inputs.lifeInsuranceTermYears ?? 20}
+                    onChange={(e) => handleChange('lifeInsuranceTermYears', Number(e.target.value))}
+                  />
+                  <span style={{ fontSize: '10px', color: 'var(--text-dim)' }}>
+                    Active premiums paid during Ages {inputs.lifeInsuranceStartAge ?? inputs.startAge}–
+                    {(inputs.lifeInsuranceStartAge ?? inputs.startAge) + (inputs.lifeInsuranceTermYears ?? 20) - 1}.
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 8. ANNUAL GIFT SWITCH (COLLAPSIBLE) */}
+      <div style={{ borderBottom: '1px solid var(--border-card)', paddingBottom: '12px' }}>
+        <button
+          onClick={() => toggleSection('giftSwitch')}
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            width: '100%',
+            background: 'transparent',
+            border: 'none',
+            color: 'var(--text-main)',
+            fontSize: '13px',
+            fontWeight: 600,
+            cursor: 'pointer',
+            padding: '4px 0',
+          }}
+        >
+          <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Gift size={15} color="var(--accent-warning)" /> Annual Gift Switch
+          </span>
+          {openSection.giftSwitch ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+        </button>
+
+        {openSection.giftSwitch && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '10px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>Enable Tax-Free Gifting</span>
+              <button
+                onClick={() => handleChange('enableGift', !inputs.enableGift)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  color: inputs.enableGift ? 'var(--accent-warning)' : 'var(--text-dim)',
+                }}
+              >
+                {inputs.enableGift ? <ToggleRight size={26} /> : <ToggleLeft size={26} />}
+              </button>
+            </div>
+
+            {inputs.enableGift && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', paddingLeft: '8px', borderLeft: '2px solid var(--accent-warning)' }}>
+                <div className="input-group">
+                  <div className="input-header">
+                    <span>Tax-Free Annual Gift Limit</span>
+                    <span className="input-value">{formatCurrency(inputs.giftAnnualAmount ?? 19000)}/yr</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100000}
+                    step={1000}
+                    value={inputs.giftAnnualAmount ?? 19000}
+                    onChange={(e) => handleChange('giftAnnualAmount', Number(e.target.value))}
+                  />
+                </div>
+
+                <div className="input-group">
+                  <div className="input-header">
+                    <span>Gifting Start Age</span>
+                    <span className="input-value">Age {inputs.giftAgeStart ?? 60}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={18}
+                    max={inputs.giftAgeEnd ?? 75}
+                    step={1}
+                    value={inputs.giftAgeStart ?? 60}
+                    onChange={(e) => handleChange('giftAgeStart', Number(e.target.value))}
+                  />
+                </div>
+
+                <div className="input-group">
+                  <div className="input-header">
+                    <span>Gifting Stop Age</span>
+                    <span className="input-value">Age {inputs.giftAgeEnd ?? 75}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={inputs.giftAgeStart ?? 60}
+                    max={100}
+                    step={1}
+                    value={inputs.giftAgeEnd ?? 75}
+                    onChange={(e) => handleChange('giftAgeEnd', Number(e.target.value))}
+                  />
+                  <span style={{ fontSize: '10px', color: 'var(--text-dim)', lineHeight: 1.4 }}>
+                    Flat nominal annual outflow for Ages {inputs.giftAgeStart ?? 60}–{inputs.giftAgeEnd ?? 75} (non-deductible, not adjusted for inflation).
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 9. RETIREMENT & SENIOR ADJUSTMENTS (COLLAPSIBLE) */}
       <div>
         <button
           onClick={() => toggleSection('advanced')}

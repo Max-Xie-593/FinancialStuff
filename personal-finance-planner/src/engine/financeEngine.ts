@@ -34,7 +34,11 @@ export interface FinancialInputs {
   taxRateLow: number;
   companyMatchPct: number;
   pretax401kLimit: number;
+  contrib401kAmount: number;
   lifeInsurancePremium: number;
+  enableLifeInsurance: boolean;
+  lifeInsuranceStartAge: number;
+  lifeInsuranceTermYears: number;
   rothContribution: number;
   
   // Initial Balances
@@ -77,6 +81,12 @@ export interface FinancialInputs {
   // Senior Expense Reduction Switch
   reduceExpensesAt75: boolean;
 
+  // Annual Gift Switch (tax-free gifting window, flat nominal)
+  enableGift: boolean;
+  giftAnnualAmount: number;
+  giftAgeStart: number;
+  giftAgeEnd: number;
+
   // Granular Category Breakdown
   expenseCategories: ExpenseCategories;
 }
@@ -102,6 +112,7 @@ export interface YearProjection {
   travelExpenses: number;
   medicalInsurance: number;
   lifeInsurancePremium: number;
+  giftAmount: number;
   totalExpense: number;
   deficit: number; // positive = surplus, negative = deficit
   cash: number;
@@ -131,7 +142,11 @@ export const DEFAULT_INPUTS: FinancialInputs = {
   taxRateLow: 0.05,
   companyMatchPct: 0.03,
   pretax401kLimit: 20500,
+  contrib401kAmount: 20500,
   lifeInsurancePremium: 10000,
+  enableLifeInsurance: true,
+  lifeInsuranceStartAge: 40,
+  lifeInsuranceTermYears: 20,
   rothContribution: 6500,
   initCash: 100000,
   initGrowthInv: 100000,
@@ -159,6 +174,10 @@ export const DEFAULT_INPUTS: FinancialInputs = {
   rmdStartAge: 73,
   rmdRate: 0.15,
   reduceExpensesAt75: true,
+  enableGift: false,
+  giftAnnualAmount: 19000,
+  giftAgeStart: 60,
+  giftAgeEnd: 75,
   expenseCategories: {
     housing: 24000,
     food: 12000,
@@ -231,7 +250,9 @@ export function runFinanceProjection(inputs: FinancialInputs): YearProjection[] 
       earnedIncome = projection[idx - 1].earnedIncome * (1 + inputs.inflationRate);
     }
 
-    const contrib401k = isWorking ? inputs.pretax401kLimit : 0;
+    const contrib401k = isWorking
+      ? Math.max(0, Math.min(inputs.pretax401kLimit, inputs.contrib401kAmount ?? inputs.pretax401kLimit))
+      : 0;
     const companyMatch = isWorking && inputs.enable401kMatch ? earnedIncome * inputs.companyMatchPct : 0;
     const rothContrib = isWorking && earnedIncome > inputs.rothContribution ? inputs.rothContribution : 0;
 
@@ -283,8 +304,29 @@ export function runFinanceProjection(inputs: FinancialInputs): YearProjection[] 
       otherExpenses = projection[idx - 1].otherExpenses * (1 + inputs.inflationRate);
     }
 
-    const totalExpense = incomeTax + travelExpenses + medicalInsurance + otherExpenses + inputs.lifeInsurancePremium;
-    const deficit = totalIncome - totalExpense;
+    const lifeInsStart = inputs.lifeInsuranceStartAge ?? inputs.startAge;
+    const lifeInsTerm = inputs.lifeInsuranceTermYears ?? 20;
+    const isPayingLifeInsurance =
+      (inputs.enableLifeInsurance ?? true) &&
+      age >= lifeInsStart &&
+      age < lifeInsStart + lifeInsTerm;
+    const annualLifeInsurance = isPayingLifeInsurance ? inputs.lifeInsurancePremium : 0;
+
+    const isGifting =
+      Boolean(inputs.enableGift) &&
+      age >= (inputs.giftAgeStart ?? 60) &&
+      age <= (inputs.giftAgeEnd ?? 75);
+    const giftAmount = isGifting ? Math.max(0, inputs.giftAnnualAmount ?? 0) : 0;
+
+    const totalExpense =
+      incomeTax +
+      travelExpenses +
+      medicalInsurance +
+      otherExpenses +
+      annualLifeInsurance +
+      giftAmount;
+    // Deduct employee 401(k) & Roth contributions from liquid cash flow to prevent double-counting
+    const deficit = totalIncome - totalExpense - contrib401k - rothContrib;
 
     // --- 2. ASSET GROWTH & DRAWDOWN HIERARCHY ---
     if (idx > 0) {
@@ -357,7 +399,8 @@ export function runFinanceProjection(inputs: FinancialInputs): YearProjection[] 
       otherExpenses,
       travelExpenses,
       medicalInsurance,
-      lifeInsurancePremium: inputs.lifeInsurancePremium,
+      lifeInsurancePremium: annualLifeInsurance,
+      giftAmount,
       totalExpense,
       deficit,
       cash,

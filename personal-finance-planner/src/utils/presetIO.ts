@@ -90,6 +90,13 @@ export async function parseAndValidatePresetFile(file: File): Promise<{ inputs: 
     }
   }
 
+  merged.contrib401kAmount = Math.max(0, Number(rawInputs.contrib401kAmount ?? merged.pretax401kLimit) || 0);
+  merged.giftAnnualAmount = Math.max(0, Number(merged.giftAnnualAmount) || 0);
+  merged.lifeInsuranceTermYears = Math.max(0, Number(merged.lifeInsuranceTermYears) || 0);
+  if (merged.giftAgeStart > merged.giftAgeEnd) {
+    merged.giftAgeEnd = merged.giftAgeStart;
+  }
+
   return {
     inputs: merged,
     name: scenarioName,

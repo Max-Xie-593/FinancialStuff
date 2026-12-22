@@ -104,7 +104,17 @@ export const App: React.FC = () => {
     const saved = localStorage.getItem('pfp_user_inputs');
     if (saved) {
       try {
-        return JSON.parse(saved);
+        const parsed = JSON.parse(saved);
+        return {
+          ...DEFAULT_INPUTS,
+          ...parsed,
+          contrib401kAmount:
+            parsed.contrib401kAmount ?? parsed.pretax401kLimit ?? DEFAULT_INPUTS.contrib401kAmount,
+          expenseCategories: {
+            ...DEFAULT_INPUTS.expenseCategories,
+            ...(parsed?.expenseCategories || {}),
+          },
+        };
       } catch (e) {
         return DEFAULT_INPUTS;
       }

@@ -237,7 +237,14 @@ export const BudgetEnvelope: React.FC<Props> = ({ inputs, onChange }) => {
             value={categories.insurance}
             onChange={(e) => handleCategoryChange('insurance', Number(e.target.value))}
           />
-          <span style={{ fontSize: '10px', color: 'var(--text-dim)' }}>{formatCurrency(categories.insurance)} / year</span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '4px', gap: '6px' }}>
+            <span style={{ fontSize: '10px', color: 'var(--text-dim)' }}>{formatCurrency(categories.insurance)} / year</span>
+            <span style={{ fontSize: '10px', color: (inputs.enableLifeInsurance ?? true) ? 'var(--accent-cyan)' : 'var(--text-dim)', fontWeight: 600 }}>
+              {(inputs.enableLifeInsurance ?? true)
+                ? `Term: Ages ${inputs.lifeInsuranceStartAge ?? inputs.startAge}–${(inputs.lifeInsuranceStartAge ?? inputs.startAge) + (inputs.lifeInsuranceTermYears ?? 20) - 1}`
+                : 'Policy Paused'}
+            </span>
+          </div>
         </div>
 
         {/* Miscellaneous / Discretionary */}

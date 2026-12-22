@@ -237,6 +237,11 @@ export const ProjectionChart: React.FC<Props> = ({ projections, retirementAge })
           >
             {activeYearData.deficit >= 0 ? `+${formatCurrency(activeYearData.deficit)}` : formatCurrency(activeYearData.deficit)}
           </p>
+          {(activeYearData.contrib401k + activeYearData.rothContrib > 0) && (
+            <span style={{ fontSize: '10px', color: 'var(--text-muted)', display: 'block', marginTop: '2px' }}>
+              After -{formatCurrency(activeYearData.contrib401k + activeYearData.rothContrib)} 401k/Roth
+            </span>
+          )}
         </div>
 
         <div className="glass-panel" style={{ padding: '10px 12px' }}>

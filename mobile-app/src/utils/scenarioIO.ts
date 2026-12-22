@@ -291,6 +291,8 @@ export async function parseAndValidateAnyBackup(file: File): Promise<UniversalRe
       plannerInputs: {
         ...DEFAULT_INPUTS,
         ...planner,
+        contrib401kAmount:
+          planner.contrib401kAmount ?? planner.pretax401kLimit ?? DEFAULT_INPUTS.contrib401kAmount,
         expenseCategories: {
           ...DEFAULT_INPUTS.expenseCategories,
           ...(planner.expenseCategories || {}),
@@ -324,6 +326,8 @@ export async function parseAndValidateAnyBackup(file: File): Promise<UniversalRe
       plannerInputs: {
         ...DEFAULT_INPUTS,
         ...rawInputs,
+        contrib401kAmount:
+          rawInputs.contrib401kAmount ?? rawInputs.pretax401kLimit ?? DEFAULT_INPUTS.contrib401kAmount,
         expenseCategories: {
           ...DEFAULT_INPUTS.expenseCategories,
           ...(rawInputs.expenseCategories || {}),

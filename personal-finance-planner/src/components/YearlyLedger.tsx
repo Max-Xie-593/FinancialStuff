@@ -20,6 +20,8 @@ export const YearlyLedger: React.FC<Props> = ({ projections }) => {
 
   const hasOtherAssets = projections.some((p) => p.edu > 0 || p.property > 0);
   const hasMarketYear = projections.some((p) => p.marketYear !== undefined);
+  const hasLifeInsurance = projections.some((p) => p.lifeInsurancePremium > 0);
+  const hasGifts = projections.some((p) => p.giftAmount > 0);
 
   const exportCSV = () => {
     const headers = [
@@ -38,7 +40,11 @@ export const YearlyLedger: React.FC<Props> = ({ projections }) => {
       'Total Income',
       'Income Tax',
       'Living Expense',
+      'Life Insurance',
+      'Gifts',
       'Total Expense',
+      '401(k) Contrib',
+      'Roth Contrib',
       'Deficit/Surplus',
       'Cash Savings',
       'Growth Inv',
@@ -65,7 +71,11 @@ export const YearlyLedger: React.FC<Props> = ({ projections }) => {
       p.totalIncome.toFixed(0),
       p.incomeTax.toFixed(0),
       p.otherExpenses.toFixed(0),
+      p.lifeInsurancePremium.toFixed(0),
+      (p.giftAmount || 0).toFixed(0),
       p.totalExpense.toFixed(0),
+      p.contrib401k.toFixed(0),
+      p.rothContrib.toFixed(0),
       p.deficit.toFixed(0),
       p.cash.toFixed(0),
       p.growthInv.toFixed(0),
@@ -172,7 +182,14 @@ export const YearlyLedger: React.FC<Props> = ({ projections }) => {
               {hasOtherAssets ? ' + Other Assets (Property/Edu)' : ''}.
             </li>
             <li>
-              <strong>Year 1 (Starting Age):</strong> Displays your starting asset basis. The <em>Net Flow</em> (+$24,975) earned during this year compounds into your Cash & Investments starting in Year 2 (Age 41).
+              <strong>Net Flow Reconciliation:</strong>{' '}
+              <em>Net Flow</em> = <span style={{ color: '#fff' }}>Income</span> -{' '}
+              <span style={{ color: '#fff' }}>Expenses</span> -{' '}
+              <span style={{ color: '#fff' }}>401(k) Contrib</span> -{' '}
+              <span style={{ color: '#fff' }}>Roth Contrib</span>. Employee retirement contributions are subtracted from paycheck cash flow so they are not double-counted.
+            </li>
+            <li>
+              <strong>Year 1 (Starting Age):</strong> Displays your starting asset basis. The <em>Net Flow</em> earned during this year compounds into your Cash & Investments starting in Year 2.
             </li>
             {hasMarketYear && (
               <li>
@@ -192,7 +209,11 @@ export const YearlyLedger: React.FC<Props> = ({ projections }) => {
               {hasMarketYear && <th style={{ textAlign: 'center', width: '65px' }}>Mkt Year</th>}
               <th>Income</th>
               <th>Taxes</th>
+              {hasLifeInsurance && <th>Life Ins</th>}
+              {hasGifts && <th>Gifts</th>}
               <th>Expenses</th>
+              <th>401(k) Contrib</th>
+              <th>Roth Contrib</th>
               <th>Net Flow</th>
               <th>Cash</th>
               <th>Growth</th>
@@ -233,7 +254,23 @@ export const YearlyLedger: React.FC<Props> = ({ projections }) => {
                 )}
                 <td style={{ color: 'var(--accent-success)' }}>{formatCurrency(p.totalIncome)}</td>
                 <td style={{ color: 'var(--text-muted)' }}>{formatCurrency(p.incomeTax)}</td>
+                {hasLifeInsurance && (
+                  <td style={{ color: p.lifeInsurancePremium > 0 ? 'var(--accent-warning)' : 'var(--text-dim)' }}>
+                    {p.lifeInsurancePremium > 0 ? formatCurrency(p.lifeInsurancePremium) : '—'}
+                  </td>
+                )}
+                {hasGifts && (
+                  <td style={{ color: p.giftAmount > 0 ? 'var(--accent-warning)' : 'var(--text-dim)' }}>
+                    {p.giftAmount > 0 ? formatCurrency(p.giftAmount) : '—'}
+                  </td>
+                )}
                 <td style={{ color: 'var(--accent-danger)' }}>{formatCurrency(p.totalExpense)}</td>
+                <td style={{ color: p.contrib401k > 0 ? 'var(--accent-purple)' : 'var(--text-dim)' }}>
+                  {p.contrib401k > 0 ? formatCurrency(p.contrib401k) : '—'}
+                </td>
+                <td style={{ color: p.rothContrib > 0 ? 'var(--accent-cyan)' : 'var(--text-dim)' }}>
+                  {p.rothContrib > 0 ? formatCurrency(p.rothContrib) : '—'}
+                </td>
                 <td style={{ fontWeight: 600, color: p.deficit >= 0 ? 'var(--accent-success)' : 'var(--accent-warning)' }}>
                   {p.deficit >= 0 ? `+${formatCurrency(p.deficit)}` : formatCurrency(p.deficit)}
                 </td>
